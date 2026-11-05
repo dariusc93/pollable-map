@@ -45,6 +45,11 @@ where
     pub fn insert(&mut self, key: K, stream: S) -> bool {
         self.map.insert(key, Timed::new(stream, self.duration))
     }
+
+    /// Insert a stream nito the map with a unique key and specific duration.
+    pub fn insert_with_timeout(&mut self, duration: Duration, key: K, stream: S) -> bool {
+        self.map.insert(key, Timed::new(stream, duration))
+    }
 }
 
 impl<K, S> Stream for TimeoutStreamMap<K, S>

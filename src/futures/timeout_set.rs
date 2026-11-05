@@ -43,6 +43,11 @@ where
     pub fn insert(&mut self, future: F) -> bool {
         self.set.insert(Timed::new(future, self.duration))
     }
+
+    /// Insert a future into the set of futures with a specific duration.
+    pub fn insert_with_timeout(&mut self, duration: Duration, future: F) -> bool {
+        self.set.insert(Timed::new(future, duration))
+    }
 }
 
 impl<F> Stream for TimeoutFutureSet<F>

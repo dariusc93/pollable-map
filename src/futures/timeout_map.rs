@@ -46,6 +46,11 @@ where
     pub fn insert(&mut self, key: K, future: F) -> bool {
         self.map.insert(key, Timed::new(future, self.duration))
     }
+
+    /// Insert a future into the map with a unique key and specific duration.
+    pub fn insert_with_timeout(&mut self, duration: Duration, key: K, future: F) -> bool {
+        self.map.insert(key, Timed::new(future, duration))
+    }
 }
 
 impl<K, F> Stream for TimeoutFutureMap<K, F>
