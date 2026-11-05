@@ -63,14 +63,37 @@ where
     K: Clone + PartialEq,
     T: Stream,
 {
-    /// Insert a stream into the map with a unique key.
-    /// The function will return true if the map does not have the key present,
-    /// otherwise it will return false
+    /// Inserts a stream if the key is absent.
+    ///
+    /// Returns `false` and drops the stream if the key is already present.
     pub fn insert(&mut self, key: K, stream: T) -> bool {
+        self.try_insert(key, stream).is_ok()
+    }
+
+    /// Inserts a stream if the key is absent.
+    pub fn try_insert(&mut self, key: K, stream: T) -> Result<(), (K, T)> {
+        if self.contains_key(&key) {
+            return Err((key, stream));
+        }
+
+        self.insert_vacant(key, stream);
+        Ok(())
+    }
+
+    /// Inserts a stream made by the closure if the key is absent.
+    pub fn insert_with<F>(&mut self, key: K, make_stream: F) -> bool
+    where
+        F: FnOnce() -> T,
+    {
         if self.contains_key(&key) {
             return false;
         }
 
+        self.insert_vacant(key, make_stream());
+        true
+    }
+
+    fn insert_vacant(&mut self, key: K, stream: T) {
         let st = Box::pin(InnerMap::new(key, stream));
         self.list.push(st);
 
@@ -80,7 +103,6 @@ where
 
         self.has_finished = false;
         self.empty = false;
-        true
     }
 
     /// Mark stream with assigned key to wake up on successful yield.

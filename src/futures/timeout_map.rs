@@ -47,6 +47,23 @@ where
         self.map.insert(key, Timed::new(future, self.duration))
     }
 
+    /// Inserts a future with the default timeout if the key is absent.
+    pub fn try_insert(&mut self, key: K, future: F) -> Result<(), (K, F)> {
+        self.map
+            .try_insert(key, Timed::new(future, self.duration))
+            .map_err(|(key, future)| (key, future.into_inner()))
+    }
+
+    /// Inserts a future made by the closure with the default timeout if the key is absent.
+    pub fn insert_with<G>(&mut self, key: K, make_future: G) -> bool
+    where
+        G: FnOnce() -> F,
+    {
+        let duration = self.duration;
+        self.map
+            .insert_with(key, || Timed::new(make_future(), duration))
+    }
+
     /// Insert a future into the map with a unique key and specific duration.
     pub fn insert_with_timeout(&mut self, duration: Duration, key: K, future: F) -> bool {
         self.map.insert(key, Timed::new(future, duration))

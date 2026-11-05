@@ -46,6 +46,23 @@ where
         self.map.insert(key, Timed::new(stream, self.duration))
     }
 
+    /// Inserts a stream with the default timeout if the key is absent.
+    pub fn try_insert(&mut self, key: K, stream: S) -> Result<(), (K, S)> {
+        self.map
+            .try_insert(key, Timed::new(stream, self.duration))
+            .map_err(|(key, stream)| (key, stream.into_inner()))
+    }
+
+    /// Inserts a stream made by the closure with the default timeout if the key is absent.
+    pub fn insert_with<F>(&mut self, key: K, make_stream: F) -> bool
+    where
+        F: FnOnce() -> S,
+    {
+        let duration = self.duration;
+        self.map
+            .insert_with(key, || Timed::new(make_stream(), duration))
+    }
+
     /// Insert a stream nito the map with a unique key and specific duration.
     pub fn insert_with_timeout(&mut self, duration: Duration, key: K, stream: S) -> bool {
         self.map.insert(key, Timed::new(stream, duration))

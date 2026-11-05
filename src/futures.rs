@@ -58,14 +58,37 @@ where
     K: Clone + PartialEq,
     T: Future,
 {
-    /// Insert a future into the map with a unique key.
-    /// The function will return true if the map does not have the key present,
-    /// otherwise it will return false
+    /// Inserts a future if the key is absent.
+    ///
+    /// Returns `false` and drops the future if the key is already present.
     pub fn insert(&mut self, key: K, fut: T) -> bool {
+        self.try_insert(key, fut).is_ok()
+    }
+
+    /// Inserts a future if the key is absent.
+    pub fn try_insert(&mut self, key: K, fut: T) -> Result<(), (K, T)> {
+        if self.contains_key(&key) {
+            return Err((key, fut));
+        }
+
+        self.insert_vacant(key, fut);
+        Ok(())
+    }
+
+    /// Inserts a future made by the closure if the key is absent.
+    pub fn insert_with<F>(&mut self, key: K, make_future: F) -> bool
+    where
+        F: FnOnce() -> T,
+    {
         if self.contains_key(&key) {
             return false;
         }
 
+        self.insert_vacant(key, make_future());
+        true
+    }
+
+    fn insert_vacant(&mut self, key: K, fut: T) {
         let st = InnerMap::new(key, fut);
         self.list.push(st);
 
@@ -75,7 +98,6 @@ where
 
         self.empty = false;
         self.has_finished = false;
-        true
     }
 
     /// Mark future with assigned key to wake up on successful yield.
