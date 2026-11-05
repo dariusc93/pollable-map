@@ -85,7 +85,7 @@ where
     pub fn set_wake_on_success(&mut self, key: &K, wake_on_success: bool) -> bool {
         Pin::new(&mut self.list)
             .iter_pin_mut()
-            .find(|st| st.as_ref().key_pin().eq(key))
+            .find(|st| st.matches_key(key))
             .is_some_and(|st| st.set_wake_on_success_pin(wake_on_success))
     }
 
@@ -135,11 +135,26 @@ where
         }
     }
 
+    /// Cancels the future for the key by dropping it in place..
+    pub fn cancel(&mut self, key: &K) -> bool {
+        let cancelled = Pin::new(&mut self.list)
+            .iter_pin_mut()
+            .find(|st| st.matches_key(key))
+            .is_some_and(|st| st.cancel());
+
+        if cancelled {
+            if let Some(waker) = self.waker.take() {
+                waker.wake();
+            }
+        }
+        cancelled
+    }
+
     /// Returns a reference to the future corresponding to the key.
     pub fn get(&self, key: &K) -> Option<&T> {
         Pin::new(&self.list)
             .iter_pin_ref()
-            .find(|st| st.as_ref().key_pin().eq(key))
+            .find(|st| st.matches_key(key))
             .and_then(|st| st.inner_pin_ref())
             .map(Pin::get_ref)
     }
@@ -148,7 +163,7 @@ where
     pub fn get_pinned(&mut self, key: &K) -> Option<Pin<&mut T>> {
         Pin::new(&mut self.list)
             .iter_pin_mut()
-            .find(|st| st.as_ref().key_pin().eq(key))
+            .find(|st| st.matches_key(key))
             .and_then(|st| st.inner_pin())
     }
 
@@ -179,7 +194,7 @@ where
     /// via [`FutureMap::get_mut`] or similar that may require the waker to be notified.
     pub fn wake(&mut self, key: &K) {
         let list = Pin::new(&mut self.list);
-        if let Some(fut) = list.iter_pin_mut().find(|f| f.key().eq(key)) {
+        if let Some(fut) = list.iter_pin_mut().find(|f| f.matches_key(key)) {
             fut.wake_pin();
         }
     }
@@ -204,7 +219,7 @@ where
     pub fn get_mut(&mut self, key: &K) -> Option<&mut T> {
         self.list
             .iter_mut()
-            .find(|st| st.key().eq(key))
+            .find(|st| st.matches_key(key))
             .and_then(|st| st.inner_mut())
     }
 
@@ -225,7 +240,7 @@ where
     pub fn remove(&mut self, key: &K) -> Option<T> {
         self.list
             .iter_mut()
-            .find(|st| st.key().eq(key))
+            .find(|st| st.matches_key(key))
             .and_then(|st| st.take_inner())
     }
 }

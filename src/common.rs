@@ -42,6 +42,13 @@ impl<K, S> InnerMap<K, S> {
         &self.key
     }
 
+    pub fn matches_key(&self, key: &K) -> bool
+    where
+        K: PartialEq,
+    {
+        self.inner.is_some() && self.key().eq(key)
+    }
+
     pub fn key_pin(self: Pin<&Self>) -> &K {
         self.project_ref().key
     }
@@ -81,6 +88,19 @@ impl<K, S> InnerMap<K, S> {
             waker.wake();
         }
         val
+    }
+
+    pub fn cancel(self: Pin<&mut Self>) -> bool {
+        let mut this = self.project();
+        if this.inner.is_none() {
+            return false;
+        }
+
+        this.inner.set(None);
+        if let Some(waker) = this.waker.take() {
+            waker.wake();
+        }
+        true
     }
 
     pub fn key_value_pin(self: Pin<&mut Self>) -> Option<(&K, Pin<&mut S>)> {

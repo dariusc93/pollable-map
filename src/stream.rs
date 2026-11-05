@@ -89,7 +89,7 @@ where
     pub fn set_wake_on_success(&mut self, key: &K, wake_on_success: bool) -> bool {
         self.list
             .iter_mut()
-            .find(|st| st.as_ref().key_pin().eq(key))
+            .find(|st| st.matches_key(key))
             .is_some_and(|st| st.as_mut().set_wake_on_success_pin(wake_on_success))
     }
 
@@ -139,11 +139,27 @@ where
         }
     }
 
+    /// Cancels the stream for the key by dropping it in place.
+    pub fn cancel(&mut self, key: &K) -> bool {
+        let cancelled = self
+            .list
+            .iter_mut()
+            .find(|st| st.matches_key(key))
+            .is_some_and(|st| st.as_mut().cancel());
+
+        if cancelled {
+            if let Some(waker) = self.waker.take() {
+                waker.wake();
+            }
+        }
+        cancelled
+    }
+
     /// Returns a reference to the stream corresponding to the key.
     pub fn get(&self, key: &K) -> Option<&T> {
         self.list
             .iter()
-            .find(|st| st.as_ref().key_pin().eq(key))
+            .find(|st| st.matches_key(key))
             .and_then(|st| st.as_ref().inner_pin_ref())
             .map(Pin::get_ref)
     }
@@ -152,7 +168,7 @@ where
     pub fn get_pinned(&mut self, key: &K) -> Option<Pin<&mut T>> {
         self.list
             .iter_mut()
-            .find(|st| st.as_ref().key_pin().eq(key))
+            .find(|st| st.matches_key(key))
             .and_then(|st| st.as_mut().inner_pin())
     }
 
@@ -181,11 +197,7 @@ where
     /// Note that this should be called if there is any direct changes to the stream
     /// via [`StreamMap::get_mut`] or similar that may require the waker to be notified.
     pub fn wake(&mut self, key: &K) {
-        if let Some(entry) = self
-            .list
-            .iter_mut()
-            .find(|entry| entry.as_ref().key_pin().eq(key))
-        {
+        if let Some(entry) = self.list.iter_mut().find(|entry| entry.matches_key(key)) {
             entry.as_mut().wake_pin();
         }
     }
@@ -229,7 +241,7 @@ where
     pub fn remove(&mut self, key: &K) -> Option<T> {
         self.list
             .iter_mut()
-            .find(|st| st.as_ref().key_pin().eq(key))
+            .find(|st| st.matches_key(key))
             .and_then(|st| st.as_mut().take_inner_pin())
     }
 }
