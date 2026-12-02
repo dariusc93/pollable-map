@@ -21,6 +21,7 @@ fn main() {
             .boxed(),
         );
 
+        st_map.close();
         while let Some((key, _)) = st_map.next().await {
             println!("> stream \"{}\" is finished", key);
         }

@@ -32,7 +32,17 @@ where
         }
     }
 
-    /// Insert a future into the set of futures.
+    /// Closes the set to new futures while allowing existing futures to finish.
+    pub fn close(&mut self) {
+        self.map.close();
+    }
+
+    /// Returns whether [`Self::close`] has been called.
+    pub fn is_closed(&self) -> bool {
+        self.map.is_closed()
+    }
+
+    /// Inserts a future, returning `false` and dropping it if the set is closed.
     pub fn insert(&mut self, fut: S) -> bool {
         self.id = self.id.wrapping_add(1);
         self.map.insert(self.id, fut)

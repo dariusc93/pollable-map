@@ -31,7 +31,17 @@ where
         }
     }
 
-    /// Insert a stream into the set of streams.
+    /// Closes the set to new streams while allowing existing streams to finish.
+    pub fn close(&mut self) {
+        self.map.close();
+    }
+
+    /// Returns whether [`Self::close`] has been called.
+    pub fn is_closed(&self) -> bool {
+        self.map.is_closed()
+    }
+
+    /// Inserts a stream, returning `false` and dropping it if the set is closed.
     pub fn insert(&mut self, stream: S) -> bool {
         self.id = self.id.wrapping_add(1);
         self.map.insert(self.id, stream)
@@ -143,6 +153,7 @@ mod test {
             (value < 3).then_some((value, value + 1))
         });
         assert!(set.insert(stream));
+        set.close();
 
         futures::executor::block_on(async move {
             assert_eq!(set.next().await, Some(0));

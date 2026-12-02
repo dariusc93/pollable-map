@@ -14,9 +14,8 @@ use futures::{Stream, StreamExt};
 /// Combining multiple streams into one, with each stream having a unique key.
 pub struct StreamMap<K, S> {
     list: SelectAll<Pin<Box<InnerMap<K, S>>>>,
-    empty: bool,
     terminate_on_empty: bool,
-    has_finished: bool,
+    closed: bool,
     waker: Option<Waker>,
 }
 
@@ -39,18 +38,27 @@ where
     pub fn new() -> Self {
         Self {
             list: SelectAll::new(),
-            empty: true,
             terminate_on_empty: false,
-            has_finished: false,
+            closed: false,
             waker: None,
         }
     }
 
-    /// Set flag to terminate stream after all streams are completed
-    pub fn set_terminate_on_empty(&mut self, terminate: bool) {
-        if self.terminate_on_empty && !terminate {
-            self.has_finished = false;
+    /// Closes the map to new streams while allowing existing streams to finish.
+    pub fn close(&mut self) {
+        self.closed = true;
+        if let Some(waker) = self.waker.take() {
+            waker.wake();
         }
+    }
+
+    /// Returns whether [`Self::close`] has been called.
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// Sets whether the map terminates when it becomes empty.
+    pub fn set_terminate_on_empty(&mut self, terminate: bool) {
         self.terminate_on_empty = terminate;
         if let Some(waker) = self.waker.take() {
             waker.wake();
@@ -63,16 +71,18 @@ where
     K: Clone + PartialEq,
     T: Stream,
 {
-    /// Inserts a stream if the key is absent.
+    /// Inserts a stream if the map is open and the key is absent.
     ///
-    /// Returns `false` and drops the stream if the key is already present.
+    /// Returns `false` and drops the stream if the map is closed or the key is present.
     pub fn insert(&mut self, key: K, stream: T) -> bool {
         self.try_insert(key, stream).is_ok()
     }
 
-    /// Inserts a stream if the key is absent.
+    /// Inserts a stream if the map is open and the key is absent.
+    ///
+    /// Returns the supplied key and stream if the map is closed or the key is present.
     pub fn try_insert(&mut self, key: K, stream: T) -> Result<(), (K, T)> {
-        if self.contains_key(&key) {
+        if self.closed || self.contains_key(&key) {
             return Err((key, stream));
         }
 
@@ -80,12 +90,14 @@ where
         Ok(())
     }
 
-    /// Inserts a stream made by the closure if the key is absent.
+    /// Inserts a stream made by the closure if the map is open and the key is absent.
+    ///
+    /// The closure is skipped if the map is closed or the key is present.
     pub fn insert_with<F>(&mut self, key: K, make_stream: F) -> bool
     where
         F: FnOnce() -> T,
     {
-        if self.contains_key(&key) {
+        if self.closed || self.contains_key(&key) {
             return false;
         }
 
@@ -100,9 +112,6 @@ where
         if let Some(waker) = self.waker.take() {
             waker.wake();
         }
-
-        self.has_finished = false;
-        self.empty = false;
     }
 
     /// Mark stream with assigned key to wake up on successful yield.
@@ -247,6 +256,10 @@ where
     }
 
     /// Returns a mutable stream or default value if it does not exist.
+    ///
+    /// # Panic
+    /// 
+    /// Will panic if the map is closed and the key is absent.
     pub fn get_mut_or_default(&mut self, key: &K) -> &mut T
     where
         K: Eq,
@@ -255,6 +268,7 @@ where
         if self.contains_key(key) {
             return self.get_mut(key).expect("valid entry");
         }
+        assert!(!self.closed, "cannot insert into a closed map");
         self.insert(key.clone(), T::default());
         self.get_mut(key).expect("valid entry")
     }
@@ -293,29 +307,14 @@ where
         loop {
             match self.list.poll_next_unpin(cx) {
                 Poll::Ready(Some((key, Some(item)))) => {
-                    self.has_finished = false;
                     return Poll::Ready(Some((key, item)));
                 }
-                // We continue in case there is any progress on the set of streams
                 Poll::Ready(Some((_key, None))) => continue,
-                Poll::Ready(None) => {
-                    // While we could allow the stream to continue to be pending, it would make more sense to notify that the stream
-                    // is empty without needing to explicitly check while polling the actual "map" itself
-                    // So we would mark a field to notify that the state is finished and return `Poll::Ready(None)` so the stream
-                    // can be terminated while on the next poll, we could let it be return pending.
-                    // We do this so that we are not returning `Poll::Ready(None)` each time the map is polled
-                    // as that may be seen as UB and may cause an increase in cpu usage
-                    if self.empty && !self.terminate_on_empty {
-                        self.waker = Some(cx.waker().clone());
-                        return Poll::Pending;
-                    }
-
-                    self.empty = true;
-                    self.has_finished = true;
+                Poll::Ready(None) if self.closed || self.terminate_on_empty => {
+                    self.waker.take();
                     return Poll::Ready(None);
                 }
-                Poll::Pending => {
-                    // Returning `None` does not mean the stream is actually terminated
+                Poll::Ready(None) | Poll::Pending => {
                     self.waker = Some(cx.waker().clone());
                     return Poll::Pending;
                 }
@@ -334,8 +333,7 @@ where
     T: Stream,
 {
     fn is_terminated(&self) -> bool {
-        self.has_finished
-            || (self.terminate_on_empty && (self.list.is_empty() || self.list.is_terminated()))
+        (self.closed || self.terminate_on_empty) && self.list.is_empty()
     }
 }
 
@@ -389,6 +387,7 @@ mod test {
             (value < 3).then_some((value, value + 1))
         });
         assert!(map.insert("numbers", stream));
+        map.close();
 
         futures::executor::block_on(async move {
             assert_eq!(map.next().await, Some(("numbers", 0)));
@@ -412,11 +411,12 @@ mod test {
             assert_eq!(map.next().await, Some((3, 30)));
             assert_eq!(map.next().await, Some((3, 40)));
             assert_eq!(map.next().await, Some((3, 50)));
-            assert_eq!(map.next().await, None);
             let pending =
                 futures::future::poll_fn(|cx| Poll::Ready(map.poll_next_unpin(cx).is_pending()))
                     .await;
             assert!(pending);
+            map.close();
+            assert_eq!(map.next().await, None);
         })
     }
 

@@ -63,7 +63,7 @@ where
             .insert_with(key, || Timed::new(make_stream(), duration))
     }
 
-    /// Insert a stream nito the map with a unique key and specific duration.
+    /// Inserts a stream with its own timeout, which resets after each item.
     pub fn insert_with_timeout(&mut self, duration: Duration, key: K, stream: S) -> bool {
         self.map.insert(key, Timed::new(stream, duration))
     }

@@ -19,6 +19,7 @@ fn main() {
             }),
         );
 
+        fut_map.close();
         while let Some((key, _)) = fut_map.next().await {
             println!("> future \"{}\" is finished", key);
         }

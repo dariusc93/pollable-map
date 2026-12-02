@@ -22,9 +22,16 @@ polled as a single stream, along with related asynchronous utilities.
   that can be empty and later receive another task.
 - Timeout map, set, and optional wrappers are available with the `timeout` feature.
 
-Maps and optional tasks remain reusable after becoming empty. Set
-`FutureMap::set_terminate_on_empty` or `StreamMap::set_terminate_on_empty` to true to make it behave as a
-terminated stream after all current entries complete.
+Maps and unordered sets stay pending when empty. Call `close()` to reject new
+entries and drain existing work. They return `None` once a closed collection is
+empty. Closing is permanent, and `is_closed()` reports whether it has been called.
+Timeout wrappers share this behavior.
+
+Set `FutureMap::set_terminate_on_empty` or `StreamMap::set_terminate_on_empty` to
+true for automatic termination when empty. This setting still allows later
+inserts until the map is closed.
+
+Optional tasks remain reusable after becoming empty.
 
 ## Examples
 
@@ -52,6 +59,7 @@ fn main() {
             }),
         );
 
+        fut_map.close();
         while let Some((key, _)) = fut_map.next().await {
             println!("> future \"{}\" is finished", key);
         }
@@ -88,6 +96,7 @@ fn main() {
             .boxed(),
         );
 
+        st_map.close();
         while let Some((key, _)) = st_map.next().await {
             println!("> stream \"{}\" is finished", key);
         }

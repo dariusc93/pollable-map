@@ -43,7 +43,7 @@ where
         self.set.insert(Timed::new(stream, self.duration))
     }
 
-    /// Insert a stream nito the set with specific duration.
+    /// Inserts a stream with its own timeout, which resets after each item.
     pub fn insert_with_timeout(&mut self, duration: Duration, stream: S) -> bool {
         self.set.insert(Timed::new(stream, duration))
     }
