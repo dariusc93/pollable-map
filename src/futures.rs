@@ -261,7 +261,7 @@ where
     /// Returns a mutable future or default value if it does not exist.
     ///
     /// # Panic
-    /// 
+    ///
     /// Panics if the map is closed and the key is absent.
     pub fn get_mut_or_default(&mut self, key: &K) -> &mut T
     where

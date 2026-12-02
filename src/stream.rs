@@ -258,7 +258,7 @@ where
     /// Returns a mutable stream or default value if it does not exist.
     ///
     /// # Panic
-    /// 
+    ///
     /// Will panic if the map is closed and the key is absent.
     pub fn get_mut_or_default(&mut self, key: &K) -> &mut T
     where
